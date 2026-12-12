@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DFastract - Order Online</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 0 15px; background: #f7f7f7; }
+  h1 { text-align: center; }
+  .card { background: white; padding: 15px; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  input { width: 100%; padding: 8px; margin: 5px 0 10px; box-sizing: border-box; }
+  .product { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }
+  .product input { width: 70px; margin: 0; }
+  button { background: #2e7d32; color: white; border: none; padding: 12px; width: 100%; border-radius: 5px; font-size: 16px; cursor: pointer; }
+  #message { margin-top: 10px; font-weight: bold; text-align: center; }
+</style>
+</head>
+<body>
+<h1>DFastract</h1>
+
+<div class="card">
+  <h3>Products</h3>
+  <div id="products">Loading...</div>
+</div>
+
+<div class="card">
+  <h3>Your details</h3>
+  <input id="name" placeholder="Your name">
+  <input id="phone" placeholder="Phone number">
+  <input id="address" placeholder="Delivery address">
+  <button onclick="placeOrder()">Place order</button>
+  <div id="message"></div>
+</div>
+
+<script>
+let products = [];
+
+async function loadProducts() {
+  const res = await fetch("/products");
+  products = await res.json();
+  const box = document.getElementById("products");
+  box.innerHTML = "";
+  products.forEach(p => {
+    const row = document.createElement("div");
+    row.className = "product";
+    row.innerHTML = `<span>${p.name} (${p.price} per ${p.unit}) - stock ${p.stock}</span>
+      <input type="number" min="0" value="0" id="qty-${p.id}">`;
+    box.appendChild(row);
+  });
+}
+
+async function placeOrder() {
+  const message = document.getElementById("message");
+  const items = [];
+  products.forEach(p => {
+    const qty = parseInt(document.getElementById(`qty-${p.id}`).value) || 0;
+    if (qty > 0) items.push({ product_id: p.id, quantity: qty });
+  });
+  if (items.length === 0) {
+    message.style.color = "red";
+    message.textContent = "Please choose at least one product.";
+    return;
+  }
+  const order = {
+    customer_name: document.getElementById("name").value,
+    phone: document.getElementById("phone").value,
+    address: document.getElementById("address").value,
+    items: items
+  };
+  const res = await fetch("/orders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(order)
+  });
+  const data = await res.json();
+  if (res.ok) {
+    message.style.color = "green";
+    message.textContent = `Order #${data.order_id} placed! Total: ${data.total}`;
+    loadProducts();
+  } else {
+    message.style.color = "red";
+    message.textContent = typeof data.detail === "string" ? data.detail : "Please check your details.";
+  }
+}
+
+loadProducts();
+</script>
+</body>
+</html>
