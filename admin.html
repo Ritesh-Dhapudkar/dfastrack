@@ -12,7 +12,7 @@
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; vertical-align: top; }
   input, select, button { padding: 6px; font-size: 14px; }
-  input { width: 100%; box-sizing: border-box; }
+  input, select { width: 100%; box-sizing: border-box; }
   button { background: #2e7d32; color: white; border: none; border-radius: 4px; cursor: pointer; }
   .add-form { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: 8px; margin-top: 15px; }
   #message { font-weight: bold; text-align: center; min-height: 20px; }
@@ -27,7 +27,7 @@
   <h2>Products</h2>
   <table>
     <thead>
-      <tr><th>ID</th><th>Name</th><th>Price</th><th>Stock</th><th>Unit</th><th></th></tr>
+      <tr><th>ID</th><th>Name</th><th>Price (per unit)</th><th>Stock</th><th>Unit</th><th></th></tr>
     </thead>
     <tbody id="products"></tbody>
   </table>
@@ -35,9 +35,13 @@
   <h3>Add new product</h3>
   <div class="add-form">
     <input id="new-name" placeholder="Name">
-    <input id="new-price" type="number" placeholder="Price">
-    <input id="new-stock" type="number" placeholder="Stock">
-    <input id="new-unit" placeholder="Unit (e.g. litre)">
+    <input id="new-price" type="number" step="any" placeholder="Price">
+    <input id="new-stock" type="number" step="any" placeholder="Stock">
+    <select id="new-unit">
+      <option value="Kg">Kg</option>
+      <option value="Litre">Litre</option>
+      <option value="Piece">Piece</option>
+    </select>
     <button onclick="addProduct()">Add</button>
   </div>
 </div>
@@ -56,6 +60,7 @@
 
 <script>
 const STATUSES = ["placed", "packed", "out_for_delivery", "delivered"];
+const UNITS = ["Kg", "Litre", "Piece"];
 
 function showMessage(text, ok) {
   const message = document.getElementById("message");
@@ -73,17 +78,21 @@ async function loadProducts() {
 
   products.forEach(p => {
     const isLow = p.stock <= 5;
+    // keep the current unit even if it is not in the standard list
+    const units = UNITS.includes(p.unit) ? UNITS : [...UNITS, p.unit];
+    const unitOptions = units.map(u => `<option value="${u}" ${u === p.unit ? "selected" : ""}>${u}</option>`).join("");
+
     const row = document.createElement("tr");
     row.style.background = isLow ? "#ffebee" : "";
     row.innerHTML = `
       <td>${p.id}</td>
       <td><input id="name-${p.id}" value="${p.name}"></td>
-      <td><input id="price-${p.id}" type="number" value="${p.price}"></td>
+      <td><input id="price-${p.id}" type="number" step="any" value="${p.price}"></td>
       <td>
-        <input id="stock-${p.id}" type="number" value="${p.stock}">
+        <input id="stock-${p.id}" type="number" step="any" value="${p.stock}">
         ${isLow ? '<div style="color:#c62828;font-weight:bold;font-size:12px">Low stock</div>' : ""}
       </td>
-      <td><input id="unit-${p.id}" value="${p.unit}"></td>
+      <td><select id="unit-${p.id}">${unitOptions}</select></td>
       <td style="white-space:nowrap">
         <button onclick="saveProduct(${p.id})">Save</button>
         <button style="background:#c62828" title="Delete product" onclick="deleteProduct(${p.id})">🗑️</button>
@@ -97,7 +106,7 @@ async function saveProduct(productId) {
   const data = {
     name: document.getElementById(`name-${productId}`).value,
     price: parseFloat(document.getElementById(`price-${productId}`).value),
-    stock: parseInt(document.getElementById(`stock-${productId}`).value),
+    stock: parseFloat(document.getElementById(`stock-${productId}`).value),
     unit: document.getElementById(`unit-${productId}`).value
   };
   const res = await fetch(`/products/${productId}`, {
@@ -117,8 +126,8 @@ async function addProduct() {
   const data = {
     name: document.getElementById("new-name").value,
     price: parseFloat(document.getElementById("new-price").value),
-    stock: parseInt(document.getElementById("new-stock").value),
-    unit: document.getElementById("new-unit").value || "piece"
+    stock: parseFloat(document.getElementById("new-stock").value),
+    unit: document.getElementById("new-unit").value
   };
   if (!data.name || isNaN(data.price) || isNaN(data.stock)) {
     showMessage("Please enter a name, price, and stock.", false);
@@ -131,7 +140,8 @@ async function addProduct() {
   });
   if (res.ok) {
     showMessage(`Added ${data.name}`, true);
-    ["new-name", "new-price", "new-stock", "new-unit"].forEach(id => document.getElementById(id).value = "");
+    ["new-name", "new-price", "new-stock"].forEach(id => document.getElementById(id).value = "");
+    document.getElementById("new-unit").value = "Kg";
     loadProducts();
   } else {
     showMessage("Could not add the product.", false);
@@ -160,7 +170,7 @@ async function loadOrders() {
 
   orders.forEach(o => {
     const row = document.createElement("tr");
-    const itemsText = (o.items || []).map(i => `${i.name} x ${i.quantity}`).join("<br>");
+    const itemsText = (o.items || []).map(i => `${i.name} x ${i.quantity} ${i.unit}`).join("<br>");
     const options = STATUSES.map(s => `<option value="${s}" ${s === o.status ? "selected" : ""}>${s}</option>`).join("");
 
     row.innerHTML = `
@@ -169,7 +179,7 @@ async function loadOrders() {
       <td>${o.phone}</td>
       <td>${o.address}</td>
       <td>${itemsText}</td>
-      <td>${o.total}</td>
+      <td>${Number(o.total).toFixed(2)} Rs</td>
       <td><select id="status-${o.id}">${options}</select></td>
       <td><button onclick="updateStatus(${o.id})">Update</button></td>`;
     body.appendChild(row);
