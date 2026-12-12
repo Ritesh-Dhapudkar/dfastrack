@@ -3,178 +3,207 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DFastrack - Order Online</title>
+<title>DFastrack</title>
 <style>
   body { font-family: Arial, sans-serif; max-width: 600px; margin: 20px auto; padding: 0 15px; background: #f7f7f7; }
   h1 { text-align: center; }
   .card { background: white; padding: 15px; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-  input { width: 100%; padding: 8px; margin: 5px 0 10px; box-sizing: border-box; }
-  button { background: #2e7d32; color: white; border: none; padding: 12px; width: 100%; border-radius: 5px; font-size: 16px; cursor: pointer; }
-  #message { margin-top: 10px; font-weight: bold; text-align: center; }
-
-  .picker { position: relative; }
-  .picker input { margin-bottom: 0; padding-right: 30px; }
-  .arrow { position: absolute; right: 10px; top: 14px; pointer-events: none; font-size: 12px; color: #666; }
-  #productList { display: none; position: absolute; left: 0; right: 0; top: 100%; max-height: 250px; overflow-y: auto;
-    background: white; border: 1px solid #ccc; border-radius: 0 0 5px 5px; z-index: 100; }
-  .item { padding: 10px; cursor: pointer; border-bottom: 1px solid #eee; }
-  .item:hover { background: #e8f5e9; }
-  .item.empty { color: #888; cursor: default; }
-  .add-row { display: flex; gap: 8px; margin-top: 10px; }
-  .add-row input { margin: 0; }
-  .add-row #qty { width: 90px; }
-  .add-row button { width: 120px; padding: 8px; font-size: 14px; }
-  .cart-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }
-  .cart-row button { width: auto; background: #c62828; padding: 4px 10px; font-size: 13px; }
+  input, select, button { padding: 8px; font-size: 15px; width: 100%; box-sizing: border-box; margin-top: 6px; }
+  button { background: #2e7d32; color: white; border: none; border-radius: 4px; cursor: pointer; }
+  .row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
+  td.r, th.r { text-align: right; }
+  .total td { font-weight: bold; border-top: 2px solid #333; }
+  .remove { background: #c62828; width: auto; padding: 2px 8px; margin: 0; }
+  #message { text-align: center; font-weight: bold; min-height: 20px; }
 </style>
 </head>
 <body>
 <h1>DFastrack</h1>
+<div id="message"></div>
 
 <div class="card">
-  <h3>Products</h3>
-  <div class="picker">
-    <input id="search" placeholder="Click or type to search product..." autocomplete="off">
-    <span class="arrow">&#9660;</span>
-    <div id="productList"></div>
+  <h2>Choose products</h2>
+  <div class="row">
+    <div>Product<select id="product" onchange="updateUnits()"></select></div>
+    <div>Quantity<input id="qty" type="number" min="0" step="any" placeholder="e.g. 250"></div>
+    <div>Unit<select id="unit"></select></div>
   </div>
-  <div class="add-row">
-    <input id="qty" type="number" min="1" value="1">
-    <button onclick="addToCart()">Add</button>
-  </div>
+  <div id="stockInfo" style="font-size:13px;color:#666;margin-top:6px"></div>
+  <button onclick="addToOrder()">Add</button>
 </div>
 
 <div class="card">
-  <h3>Your order</h3>
-  <div id="cart">No products added yet.</div>
+  <h2>Your Order</h2>
+  <table>
+    <thead><tr><th>Product</th><th>Qty</th><th class="r">Price</th><th></th></tr></thead>
+    <tbody id="cart"></tbody>
+    <tfoot><tr class="total"><td colspan="2">Total</td><td class="r" id="total">0.00 Rs</td><td></td></tr></tfoot>
+  </table>
 </div>
 
 <div class="card">
-  <h3>Your details</h3>
-  <input id="name" placeholder="Your name">
-  <input id="phone" placeholder="Phone number">
-  <input id="address" placeholder="Delivery address">
+  <h2>Your details</h2>
+  <input id="name" placeholder="Name">
+  <input id="phone" placeholder="Phone">
+  <input id="address" placeholder="Address">
   <button onclick="placeOrder()">Place order</button>
-  <div id="message"></div>
+</div>
+
+<div class="card" id="billCard" style="display:none">
+  <h2>Order placed &#10003;</h2>
+  <div id="billOrderId"></div>
+  <table>
+    <thead><tr><th>Product</th><th>Qty</th><th class="r">Price</th></tr></thead>
+    <tbody id="billBody"></tbody>
+    <tfoot><tr class="total"><td colspan="2">Total</td><td class="r" id="billTotal"></td></tr></tfoot>
+  </table>
 </div>
 
 <script>
 let products = [];
-let selected = null;
-let cart = {}; // product_id -> quantity
+let cart = [];   // { product, qty, unit, price }
 
-const search = document.getElementById("search");
-const list = document.getElementById("productList");
+function showMessage(text, ok) {
+  const m = document.getElementById("message");
+  m.style.color = ok ? "green" : "red";
+  m.textContent = text;
+}
+
+function money(n) { return n.toFixed(2) + " Rs"; }
+
+// Which units the customer can pick for a product
+function unitsFor(product) {
+  const u = product.unit.trim().toLowerCase();
+  if (u === "kg") return ["Kg", "Gr"];
+  return [product.unit];            // Litre -> Litre, Piece -> Piece
+}
+
+// 1 Kg = 1000 Gr. Returns the amount in the product's own unit.
+function toBase(qty, unit) {
+  return unit === "Gr" ? qty / 1000 : qty;
+}
 
 async function loadProducts() {
   const res = await fetch("/products");
   products = await res.json();
-  cart = {};
-  selected = null;
-  search.value = "";
+  const sel = document.getElementById("product");
+  sel.innerHTML = "";
+  products.forEach(p => {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = `${p.name} (${p.price} Rs per ${p.unit})`;
+    sel.appendChild(opt);
+  });
+  updateUnits();
+}
+
+function selectedProduct() {
+  return products.find(p => p.id == document.getElementById("product").value);
+}
+
+function updateUnits() {
+  const p = selectedProduct();
+  const unitSel = document.getElementById("unit");
+  unitSel.innerHTML = "";
+  if (!p) return;
+  unitsFor(p).forEach(u => {
+    const opt = document.createElement("option");
+    opt.value = u;
+    opt.textContent = u;
+    unitSel.appendChild(opt);
+  });
+  document.getElementById("stockInfo").textContent = `In stock: ${p.stock} ${p.unit}`;
+}
+
+function addToOrder() {
+  const p = selectedProduct();
+  const qty = parseFloat(document.getElementById("qty").value);
+  const unit = document.getElementById("unit").value;
+  if (!p || isNaN(qty) || qty <= 0) {
+    showMessage("Please choose a product and enter a quantity.", false);
+    return;
+  }
+  const already = cart.filter(c => c.product.id === p.id)
+                      .reduce((sum, c) => sum + toBase(c.qty, c.unit), 0);
+  if (already + toBase(qty, unit) > p.stock + 1e-9) {
+    showMessage(`Not enough stock for ${p.name}.`, false);
+    return;
+  }
+  cart.push({ product: p, qty: qty, unit: unit, price: p.price * toBase(qty, unit) });
+  document.getElementById("qty").value = "";
+  showMessage("", true);
   renderCart();
 }
 
-function renderList() {
-  const q = search.value.toLowerCase();
-  const matches = products.filter(p => p.name.toLowerCase().includes(q));
-  list.innerHTML = "";
-  if (matches.length === 0) {
-    list.innerHTML = '<div class="item empty">No product found</div>';
-  } else {
-    matches.forEach(p => {
-      const d = document.createElement("div");
-      d.className = "item";
-      d.textContent = `${p.name} (${p.price} per ${p.unit}) - stock ${p.stock}`;
-      d.onclick = () => {
-        selected = p;
-        search.value = p.name;
-        list.style.display = "none";
-      };
-      list.appendChild(d);
-    });
-  }
-  list.style.display = "block";
-}
-
-search.addEventListener("focus", renderList);
-search.addEventListener("input", () => { selected = null; renderList(); });
-document.addEventListener("click", e => {
-  if (!e.target.closest(".picker")) list.style.display = "none";
-});
-
-function addToCart() {
-  const message = document.getElementById("message");
-  const qty = parseInt(document.getElementById("qty").value) || 0;
-  if (!selected) {
-    message.style.color = "red";
-    message.textContent = "Please select a product from the list.";
-    return;
-  }
-  if (qty < 1) {
-    message.style.color = "red";
-    message.textContent = "Enter a quantity of at least 1.";
-    return;
-  }
-  cart[selected.id] = (cart[selected.id] || 0) + qty;
-  message.textContent = "";
-  selected = null;
-  search.value = "";
-  document.getElementById("qty").value = 1;
-  renderCart();
-}
-
-function removeFromCart(id) {
-  delete cart[id];
+function removeItem(index) {
+  cart.splice(index, 1);
   renderCart();
 }
 
 function renderCart() {
-  const box = document.getElementById("cart");
-  const ids = Object.keys(cart);
-  if (ids.length === 0) { box.textContent = "No products added yet."; return; }
-  box.innerHTML = "";
-  ids.forEach(id => {
-    const p = products.find(x => x.id == id);
-    const row = document.createElement("div");
-    row.className = "cart-row";
-    row.innerHTML = `<span>${p.name} &times; ${cart[id]} ${p.unit}</span>
-      <button onclick="removeFromCart(${id})">Remove</button>`;
-    box.appendChild(row);
+  const body = document.getElementById("cart");
+  body.innerHTML = "";
+  let total = 0;
+  cart.forEach((c, i) => {
+    total += c.price;
+    const row = document.createElement("tr");
+    row.innerHTML = `
+      <td></td>
+      <td>${c.qty} ${c.unit}</td>
+      <td class="r">${money(c.price)}</td>
+      <td><button class="remove" onclick="removeItem(${i})">x</button></td>`;
+    row.children[0].textContent = c.product.name;
+    body.appendChild(row);
   });
+  document.getElementById("total").textContent = money(total);
 }
 
 async function placeOrder() {
-  const message = document.getElementById("message");
-  const items = Object.keys(cart).map(id => ({ product_id: parseInt(id), quantity: cart[id] }));
-  if (items.length === 0) {
-    message.style.color = "red";
-    message.textContent = "Please choose at least one product.";
-    return;
-  }
-  const order = {
-    customer_name: document.getElementById("name").value,
-    phone: document.getElementById("phone").value,
-    address: document.getElementById("address").value,
-    items: items
+  const name = document.getElementById("name").value.trim();
+  const phone = document.getElementById("phone").value.trim();
+  const address = document.getElementById("address").value.trim();
+  if (cart.length === 0) { showMessage("Please add at least one product.", false); return; }
+  if (!name || !phone || !address) { showMessage("Please fill in your name, phone and address.", false); return; }
+
+  const data = {
+    customer_name: name,
+    phone: phone,
+    address: address,
+    items: cart.map(c => ({ product_id: c.product.id, quantity: c.qty, unit: c.unit }))
   };
   const res = await fetch("/orders", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(order)
+    body: JSON.stringify(data)
   });
-  const data = await res.json();
-  if (res.ok) {
-    message.style.color = "green";
-    message.textContent = `Order #${data.order_id} placed! Total: ${data.total}`;
-    loadProducts();
-  } else {
-    message.style.color = "red";
-    message.textContent = typeof data.detail === "string" ? data.detail : "Please check your details.";
+  const result = await res.json();
+  if (!res.ok) {
+    showMessage(result.detail || "Could not place the order.", false);
+    return;
   }
+
+  showMessage("Order placed successfully!", true);
+  document.getElementById("billOrderId").textContent = `Order #${result.order_id}`;
+  const body = document.getElementById("billBody");
+  body.innerHTML = "";
+  result.bill.forEach(b => {
+    const row = document.createElement("tr");
+    row.innerHTML = `<td></td><td>${b.quantity} ${b.unit}</td><td class="r">${money(b.price)}</td>`;
+    row.children[0].textContent = b.name;
+    body.appendChild(row);
+  });
+  document.getElementById("billTotal").textContent = money(result.total);
+  document.getElementById("billCard").style.display = "block";
+
+  cart = [];
+  renderCart();
+  loadProducts();
 }
 
 loadProducts();
+renderCart();
 </script>
 </body>
 </html>
