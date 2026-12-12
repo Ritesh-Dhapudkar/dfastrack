@@ -111,7 +111,29 @@ def place_order(o: schemas.OrderCreate, db: Session = Depends(get_db)):
 
 @app.get("/orders", dependencies=[Depends(require_admin)])
 def list_orders(db: Session = Depends(get_db)):
-    return db.query(models.Order).all()
+    orders = db.query(models.Order).order_by(models.Order.id.desc()).all()
+    result = []
+    for o in orders:
+        rows = (
+            db.query(models.OrderItem, models.Product)
+            .join(models.Product, models.Product.id == models.OrderItem.product_id)
+            .filter(models.OrderItem.order_id == o.id)
+            .all()
+        )
+        result.append({
+            "id": o.id,
+            "customer_name": o.customer_name,
+            "phone": o.phone,
+            "address": o.address,
+            "total": o.total,
+            "status": o.status,
+            "created_at": str(o.created_at),
+            "items": [
+                {"name": p.name, "quantity": oi.quantity, "price": oi.price}
+                for oi, p in rows
+            ],
+        })
+    return result
 
 
 @app.put("/orders/{order_id}/status", dependencies=[Depends(require_admin)])
