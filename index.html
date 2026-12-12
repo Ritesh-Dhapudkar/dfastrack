@@ -10,6 +10,7 @@
   .card { background: white; padding: 15px; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
   input, select, button { padding: 8px; font-size: 15px; width: 100%; box-sizing: border-box; margin-top: 6px; }
   button { background: #2e7d32; color: white; border: none; border-radius: 4px; cursor: pointer; }
+  button:disabled { background: #9e9e9e; }
   .row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 8px; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; }
   th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; }
@@ -26,9 +27,19 @@
 <div class="card">
   <h2>Choose products</h2>
   <div class="row">
-    <div>Product<select id="product" onchange="updateUnits()"></select></div>
-    <div>Quantity<input id="qty" type="number" min="0" step="any" placeholder="e.g. 250"></div>
-    <div>Unit<select id="unit"></select></div>
+    <div>Product
+      <select id="product" onchange="updateUnits()">
+        <option value="" disabled selected>Select product</option>
+      </select>
+    </div>
+    <div>Quantity
+      <input id="qty" type="number" min="0" step="any" placeholder="e.g. 1">
+    </div>
+    <div>Unit
+      <select id="unit" disabled>
+        <option value="" disabled selected>Select unit</option>
+      </select>
+    </div>
   </div>
   <div id="stockInfo" style="font-size:13px;color:#666;margin-top:6px"></div>
   <button onclick="addToOrder()">Add</button>
@@ -65,6 +76,9 @@
 let products = [];
 let cart = [];   // { product, qty, unit, price }
 
+const PLACEHOLDER_PRODUCT = '<option value="" disabled selected>Select product</option>';
+const PLACEHOLDER_UNIT = '<option value="" disabled selected>Select unit</option>';
+
 function showMessage(text, ok) {
   const m = document.getElementById("message");
   m.style.color = ok ? "green" : "red";
@@ -89,7 +103,7 @@ async function loadProducts() {
   const res = await fetch("/products");
   products = await res.json();
   const sel = document.getElementById("product");
-  sel.innerHTML = "";
+  sel.innerHTML = PLACEHOLDER_PRODUCT;
   products.forEach(p => {
     const opt = document.createElement("option");
     opt.value = p.id;
@@ -100,14 +114,21 @@ async function loadProducts() {
 }
 
 function selectedProduct() {
-  return products.find(p => p.id == document.getElementById("product").value);
+  const id = document.getElementById("product").value;
+  if (!id) return null;
+  return products.find(p => p.id == id) || null;
 }
 
+// Fills the unit dropdown for the chosen product. Nothing is selected by default.
 function updateUnits() {
   const p = selectedProduct();
   const unitSel = document.getElementById("unit");
-  unitSel.innerHTML = "";
-  if (!p) return;
+  unitSel.innerHTML = PLACEHOLDER_UNIT;
+  unitSel.disabled = !p;
+  if (!p) {
+    document.getElementById("stockInfo").textContent = "";
+    return;
+  }
   unitsFor(p).forEach(u => {
     const opt = document.createElement("option");
     opt.value = u;
@@ -119,20 +140,32 @@ function updateUnits() {
 
 function addToOrder() {
   const p = selectedProduct();
-  const qty = parseFloat(document.getElementById("qty").value);
   const unit = document.getElementById("unit").value;
-  if (!p || isNaN(qty) || qty <= 0) {
-    showMessage("Please choose a product and enter a quantity.", false);
+  const qtyText = document.getElementById("qty").value;
+  const qty = parseFloat(qtyText);
+
+  if (!p || !unit || qtyText === "") {
+    showMessage("Please select product, unit and enter quantity.", false);
     return;
   }
+  if (isNaN(qty) || qty <= 0) {
+    showMessage("Quantity must be more than 0.", false);
+    return;
+  }
+
   const already = cart.filter(c => c.product.id === p.id)
                       .reduce((sum, c) => sum + toBase(c.qty, c.unit), 0);
   if (already + toBase(qty, unit) > p.stock + 1e-9) {
     showMessage(`Not enough stock for ${p.name}.`, false);
     return;
   }
+
   cart.push({ product: p, qty: qty, unit: unit, price: p.price * toBase(qty, unit) });
+
+  // reset the selectors so the next item is chosen fresh
+  document.getElementById("product").value = "";
   document.getElementById("qty").value = "";
+  updateUnits();
   showMessage("", true);
   renderCart();
 }
