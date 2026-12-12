@@ -1,11 +1,13 @@
 import os
 import secrets
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pathlib import Path
+
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from sqlalchemy.orm import Session
+
 from database import SessionLocal, engine, Base
-from pathlib import Path
 import models
 import schemas
 
@@ -17,6 +19,7 @@ app = FastAPI(title="DFastrack")
 security = HTTPBasic()
 ADMIN_USER = "admin"
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "shop123")  # change this before going online
+
 
 def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
     user_ok = secrets.compare_digest(credentials.username, ADMIN_USER)
@@ -35,13 +38,36 @@ def get_db():
         db.close()
 
 
+# Converts the customer's quantity into the product's base unit (kg or litre)
+# 1 kg = 1000 gr, 1 litre = 1000 ml
+def to_base_quantity(product, qty, unit):
+    if qty <= 0:
+        raise HTTPException(400, f"Quantity for {product.name} must be more than 0")
+
+    base = product.unit.strip().lower()
+    chosen = unit.strip().lower()
+
+    if chosen == base:
+        factor = 1
+    elif base == "kg" and chosen == "gr":
+        factor = 0.001
+    elif base == "litre" and chosen == "ml":
+        factor = 0.001
+    else:
+        raise HTTPException(400, f"{product.name} cannot be ordered in {unit}")
+
+    return round(qty * factor, 6)
+
+
 @app.get("/")
 def home():
     return FileResponse(Path(__file__).parent / "index.html")
 
+
 @app.get("/admin", dependencies=[Depends(require_admin)])
 def admin():
     return FileResponse(Path(__file__).parent / "admin.html")
+
 
 # ---------- PRODUCTS ----------
 
@@ -58,6 +84,7 @@ def add_product(p: schemas.ProductCreate, db: Session = Depends(get_db)):
 def list_products(db: Session = Depends(get_db)):
     return db.query(models.Product).all()
 
+
 @app.put("/products/{product_id}", dependencies=[Depends(require_admin)])
 def update_product(product_id: int, p: schemas.ProductCreate, db: Session = Depends(get_db)):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
@@ -71,6 +98,7 @@ def update_product(product_id: int, p: schemas.ProductCreate, db: Session = Depe
     db.refresh(product)
     return product
 
+
 @app.delete("/products/{product_id}", dependencies=[Depends(require_admin)])
 def delete_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
@@ -83,30 +111,60 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
     db.commit()
     return {"deleted": product_id}
 
+
 # ---------- ORDERS ----------
 
 @app.post("/orders")
 def place_order(o: schemas.OrderCreate, db: Session = Depends(get_db)):
+    if not o.items:
+        raise HTTPException(400, "Please add at least one product")
+
     order = models.Order(customer_name=o.customer_name, phone=o.phone, address=o.address)
     db.add(order)
-    db.flush()  # gives the order an id without saving the whole thing yet
+    db.flush()  # gives the order an id without saving everything yet
 
-    total = 0
+    total = 0.0
+    bill = []
+
     for item in o.items:
         product = db.query(models.Product).filter(models.Product.id == item.product_id).first()
         if not product:
             raise HTTPException(404, f"Product {item.product_id} not found")
-        if product.stock < item.quantity:
+
+        base_qty = to_base_quantity(product, item.quantity, item.unit)
+
+        if product.stock < base_qty:
             raise HTTPException(400, f"Not enough stock for {product.name}")
 
-        product.stock -= item.quantity
-        total += product.price * item.quantity
-        db.add(models.OrderItem(order_id=order.id, product_id=product.id,
-                                quantity=item.quantity, price=product.price))
+        product.stock = round(product.stock - base_qty, 6)
+        line_total = round(product.price * base_qty, 2)
+        total += line_total
 
-    order.total = total
+        db.add(models.OrderItem(
+            order_id=order.id,
+            product_id=product.id,
+            quantity=base_qty,
+            unit=item.unit,
+            display_qty=item.quantity,
+            price=line_total,
+        ))
+
+        bill.append({
+            "name": product.name,
+            "quantity": item.quantity,
+            "unit": item.unit,
+            "price": line_total,
+        })
+
+    order.total = round(total, 2)
     db.commit()
-    return {"order_id": order.id, "total": total, "status": order.status}
+
+    return {
+        "order_id": order.id,
+        "total": order.total,
+        "status": order.status,
+        "bill": bill,
+    }
 
 
 @app.get("/orders", dependencies=[Depends(require_admin)])
@@ -129,7 +187,12 @@ def list_orders(db: Session = Depends(get_db)):
             "status": o.status,
             "created_at": str(o.created_at),
             "items": [
-                {"name": p.name, "quantity": oi.quantity, "price": oi.price}
+                {
+                    "name": p.name,
+                    "quantity": oi.display_qty,
+                    "unit": oi.unit,
+                    "price": oi.price,
+                }
                 for oi, p in rows
             ],
         })
