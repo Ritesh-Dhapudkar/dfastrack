@@ -2,9 +2,9 @@ import os
 import secrets
 from pathlib import Path
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from database import SessionLocal, engine, Base
@@ -16,16 +16,22 @@ Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="DFastrack")
 
-security = HTTPBasic()
 ADMIN_USER = "admin"
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "shop123")  # change this before going online
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "shop123")  # set this on Render
+SESSION_COOKIE = "admin_session"
+SESSION_SECONDS = 60 * 60 * 8  # 8 hours
+ADMIN_SESSIONS = set()  # valid login tokens (cleared when the server restarts)
 
 
-def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
-    user_ok = secrets.compare_digest(credentials.username, ADMIN_USER)
-    pass_ok = secrets.compare_digest(credentials.password, ADMIN_PASSWORD)
-    if not (user_ok and pass_ok):
-        raise HTTPException(401, "Wrong username or password", headers={"WWW-Authenticate": "Basic"})
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+def require_admin(request: Request):
+    token = request.cookies.get(SESSION_COOKIE)
+    if not token or token not in ADMIN_SESSIONS:
+        raise HTTPException(401, "Please log in as admin")
     return True
 
 
@@ -62,9 +68,48 @@ def home():
     return FileResponse(Path(__file__).parent / "index.html")
 
 
-@app.get("/admin", dependencies=[Depends(require_admin)])
+# The admin page itself is public. It shows a login form until you log in,
+# and the data routes below stay protected.
+@app.get("/admin")
 def admin():
     return FileResponse(Path(__file__).parent / "admin.html")
+
+
+# ---------- ADMIN LOGIN ----------
+
+@app.get("/admin/session")
+def admin_session(request: Request):
+    token = request.cookies.get(SESSION_COOKIE)
+    return {"logged_in": bool(token and token in ADMIN_SESSIONS)}
+
+
+@app.post("/admin/login")
+def admin_login(data: LoginRequest, response: Response):
+    user_ok = secrets.compare_digest(data.username, ADMIN_USER)
+    pass_ok = secrets.compare_digest(data.password, ADMIN_PASSWORD)
+    if not (user_ok and pass_ok):
+        raise HTTPException(401, "Wrong username or password")
+
+    token = secrets.token_urlsafe(32)
+    ADMIN_SESSIONS.add(token)
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        max_age=SESSION_SECONDS,
+        httponly=True,    # JavaScript on the page cannot read it
+        secure=True,      # sent over HTTPS only (Render uses HTTPS)
+        samesite="lax",
+    )
+    return {"logged_in": True}
+
+
+@app.post("/admin/logout")
+def admin_logout(request: Request, response: Response):
+    token = request.cookies.get(SESSION_COOKIE)
+    if token:
+        ADMIN_SESSIONS.discard(token)
+    response.delete_cookie(SESSION_COOKIE)
+    return {"logged_in": False}
 
 
 # ---------- PRODUCTS ----------
