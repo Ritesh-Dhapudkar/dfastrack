@@ -38,8 +38,8 @@ def get_db():
         db.close()
 
 
-# Converts the customer's quantity into the product's base unit (kg or litre)
-# 1 kg = 1000 gr, 1 litre = 1000 ml
+# Converts the customer's quantity into the product's stock unit (Kg or Litre)
+# 1 Kg = 1000 Gr
 def to_base_quantity(product, qty, unit):
     if qty <= 0:
         raise HTTPException(400, f"Quantity for {product.name} must be more than 0")
@@ -50,8 +50,6 @@ def to_base_quantity(product, qty, unit):
     if chosen == base:
         factor = 1
     elif base == "kg" and chosen == "gr":
-        factor = 0.001
-    elif base == "litre" and chosen == "ml":
         factor = 0.001
     else:
         raise HTTPException(400, f"{product.name} cannot be ordered in {unit}")
