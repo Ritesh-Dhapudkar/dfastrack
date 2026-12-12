@@ -64,7 +64,6 @@
 
 <div class="card" id="billCard" style="display:none">
   <h2>Order placed &#10003;</h2>
-  <div id="billOrderId"></div>
   <table>
     <thead><tr><th>Product</th><th>Qty</th><th class="r">Price</th></tr></thead>
     <tbody id="billBody"></tbody>
@@ -218,7 +217,6 @@ async function placeOrder() {
   }
 
   showMessage("Order placed successfully!", true);
-  document.getElementById("billOrderId").textContent = `Order #${result.order_id}`;
   const body = document.getElementById("billBody");
   body.innerHTML = "";
   result.bill.forEach(b => {
