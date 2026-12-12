@@ -9,54 +9,77 @@
   h1 { text-align: center; }
   h2 { margin-top: 0; }
   .card { background: white; padding: 15px; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  .topbar { display: flex; justify-content: space-between; align-items: center; }
+  .topbar h1 { margin: 0; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 8px; border-bottom: 1px solid #eee; vertical-align: top; }
   input, select, button { padding: 6px; font-size: 14px; }
   input, select { width: 100%; box-sizing: border-box; }
   button { background: #2e7d32; color: white; border: none; border-radius: 4px; cursor: pointer; }
+  .login-form { display: grid; gap: 8px; max-width: 320px; margin: 0 auto; }
+  .login-form button { padding: 8px; }
   .add-form { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr auto; gap: 8px; margin-top: 15px; }
   #message { font-weight: bold; text-align: center; min-height: 20px; }
+  .hidden { display: none; }
 </style>
 </head>
 <body>
-<h1>DFastrack - Admin</h1>
+<div class="topbar">
+  <h1>DFastrack - Admin</h1>
+  <button id="logoutBtn" class="hidden" style="background:#c62828" onclick="logout()">Logout</button>
+</div>
 <div id="message"></div>
 
-<!-- PRODUCTS -->
-<div class="card">
-  <h2>Products</h2>
-  <table>
-    <thead>
-      <tr><th>ID</th><th>Name</th><th>Price (per unit)</th><th>Stock</th><th>Unit</th><th></th></tr>
-    </thead>
-    <tbody id="products"></tbody>
-  </table>
-
-  <h3>Add new product</h3>
-  <div class="add-form">
-    <input id="new-name" placeholder="Name">
-    <input id="new-price" type="number" step="any" placeholder="Price">
-    <input id="new-stock" type="number" step="any" placeholder="Stock">
-    <select id="new-unit">
-      <option value="" disabled selected>Select unit</option>
-      <option value="Kg">Kg</option>
-      <option value="Litre">Litre</option>
-      <option value="Piece">Piece</option>
-    </select>
-    <button onclick="addProduct()">Add</button>
+<!-- LOGIN -->
+<div class="card" id="loginCard">
+  <h2>Admin login</h2>
+  <div class="login-form">
+    <input id="login-user" value="admin" placeholder="Username">
+    <input id="login-pass" type="password" placeholder="Password" onkeydown="if(event.key==='Enter') login()">
+    <button onclick="login()">Login</button>
   </div>
 </div>
 
-<!-- ORDERS -->
-<div class="card">
-  <h2>Orders</h2>
-  <button onclick="loadOrders()">Refresh orders</button>
-  <table>
-    <thead>
-      <tr><th>#</th><th>Customer</th><th>Phone</th><th>Address</th><th>Items</th><th>Total</th><th>Status</th><th></th></tr>
-    </thead>
-    <tbody id="orders"></tbody>
-  </table>
+<!-- ADMIN AREA (shown only after login) -->
+<div id="adminArea" class="hidden">
+
+  <!-- PRODUCTS -->
+  <div class="card">
+    <h2>Products</h2>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Name</th><th>Price (per unit)</th><th>Stock</th><th>Unit</th><th></th></tr>
+      </thead>
+      <tbody id="products"></tbody>
+    </table>
+
+    <h3>Add new product</h3>
+    <div class="add-form">
+      <input id="new-name" placeholder="Name">
+      <input id="new-price" type="number" step="any" placeholder="Price">
+      <input id="new-stock" type="number" step="any" placeholder="Stock">
+      <select id="new-unit">
+        <option value="" disabled selected>Select unit</option>
+        <option value="Kg">Kg</option>
+        <option value="Litre">Litre</option>
+        <option value="Piece">Piece</option>
+      </select>
+      <button onclick="addProduct()">Add</button>
+    </div>
+  </div>
+
+  <!-- ORDERS -->
+  <div class="card">
+    <h2>Orders</h2>
+    <button onclick="loadOrders()">Refresh orders</button>
+    <table>
+      <thead>
+        <tr><th>#</th><th>Customer</th><th>Phone</th><th>Address</th><th>Items</th><th>Total</th><th>Status</th><th></th></tr>
+      </thead>
+      <tbody id="orders"></tbody>
+    </table>
+  </div>
+
 </div>
 
 <script>
@@ -67,6 +90,51 @@ function showMessage(text, ok) {
   const message = document.getElementById("message");
   message.style.color = ok ? "green" : "red";
   message.textContent = text;
+}
+
+// Shows the login form or the admin area
+function showPanel(loggedIn) {
+  document.getElementById("loginCard").classList.toggle("hidden", loggedIn);
+  document.getElementById("adminArea").classList.toggle("hidden", !loggedIn);
+  document.getElementById("logoutBtn").classList.toggle("hidden", !loggedIn);
+  if (!loggedIn) {
+    document.getElementById("login-pass").value = "";
+  }
+}
+
+// Checks the session cookie when the page opens or refreshes
+async function checkSession() {
+  const res = await fetch("/admin/session");
+  const data = await res.json();
+  showPanel(data.logged_in);
+  if (data.logged_in) {
+    loadProducts();
+    loadOrders();
+  }
+}
+
+async function login() {
+  const data = {
+    username: document.getElementById("login-user").value.trim(),
+    password: document.getElementById("login-pass").value
+  };
+  const res = await fetch("/admin/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data)
+  });
+  if (res.ok) {
+    showMessage("Logged in", true);
+    checkSession();
+  } else {
+    showMessage("Wrong username or password", false);
+  }
+}
+
+async function logout() {
+  await fetch("/admin/logout", { method: "POST" });
+  showMessage("Logged out", true);
+  showPanel(false);
 }
 
 // ---------- PRODUCTS ----------
@@ -114,6 +182,7 @@ async function saveProduct(productId) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data)
   });
+  if (res.status === 401) { showPanel(false); return; }
   if (res.ok) {
     showMessage(`Product #${productId} saved`, true);
     loadProducts();
@@ -123,12 +192,11 @@ async function saveProduct(productId) {
 }
 
 async function addProduct() {
-  const unit = document.getElementById("new-unit").value;
   const data = {
     name: document.getElementById("new-name").value.trim(),
     price: parseFloat(document.getElementById("new-price").value),
     stock: parseFloat(document.getElementById("new-stock").value),
-    unit: unit
+    unit: document.getElementById("new-unit").value
   };
   if (!data.name || isNaN(data.price) || isNaN(data.stock) || !data.unit) {
     showMessage("Please enter a name, price, stock and select a unit.", false);
@@ -139,6 +207,7 @@ async function addProduct() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data)
   });
+  if (res.status === 401) { showPanel(false); return; }
   if (res.ok) {
     showMessage(`Added ${data.name}`, true);
     ["new-name", "new-price", "new-stock"].forEach(id => document.getElementById(id).value = "");
@@ -152,6 +221,7 @@ async function addProduct() {
 async function deleteProduct(productId) {
   if (!confirm(`Delete product #${productId}? This cannot be undone.`)) return;
   const res = await fetch(`/products/${productId}`, { method: "DELETE" });
+  if (res.status === 401) { showPanel(false); return; }
   const result = await res.json();
   if (res.ok) {
     showMessage(`Product #${productId} deleted`, true);
@@ -165,6 +235,7 @@ async function deleteProduct(productId) {
 
 async function loadOrders() {
   const res = await fetch("/orders");
+  if (res.status === 401) { showPanel(false); return; }
   const orders = await res.json();
   const body = document.getElementById("orders");
   body.innerHTML = "";
@@ -194,6 +265,7 @@ async function updateStatus(orderId) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ status: status })
   });
+  if (res.status === 401) { showPanel(false); return; }
   if (res.ok) {
     showMessage(`Order #${orderId} updated to ${status}`, true);
     loadOrders();
@@ -202,8 +274,7 @@ async function updateStatus(orderId) {
   }
 }
 
-loadProducts();
-loadOrders();
+checkSession();
 </script>
 </body>
 </html>
