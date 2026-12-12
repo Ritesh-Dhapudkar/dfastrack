@@ -38,6 +38,7 @@
     <input id="new-price" type="number" step="any" placeholder="Price">
     <input id="new-stock" type="number" step="any" placeholder="Stock">
     <select id="new-unit">
+      <option value="" disabled selected>Select unit</option>
       <option value="Kg">Kg</option>
       <option value="Litre">Litre</option>
       <option value="Piece">Piece</option>
@@ -78,7 +79,7 @@ async function loadProducts() {
 
   products.forEach(p => {
     const isLow = p.stock <= 5;
-    // keep the current unit even if it is not in the standard list
+    // keep the saved unit even if it is not in the standard list
     const units = UNITS.includes(p.unit) ? UNITS : [...UNITS, p.unit];
     const unitOptions = units.map(u => `<option value="${u}" ${u === p.unit ? "selected" : ""}>${u}</option>`).join("");
 
@@ -101,7 +102,6 @@ async function loadProducts() {
   });
 }
 
-
 async function saveProduct(productId) {
   const data = {
     name: document.getElementById(`name-${productId}`).value,
@@ -123,14 +123,15 @@ async function saveProduct(productId) {
 }
 
 async function addProduct() {
+  const unit = document.getElementById("new-unit").value;
   const data = {
-    name: document.getElementById("new-name").value,
+    name: document.getElementById("new-name").value.trim(),
     price: parseFloat(document.getElementById("new-price").value),
     stock: parseFloat(document.getElementById("new-stock").value),
-    unit: document.getElementById("new-unit").value
+    unit: unit
   };
-  if (!data.name || isNaN(data.price) || isNaN(data.stock)) {
-    showMessage("Please enter a name, price, and stock.", false);
+  if (!data.name || isNaN(data.price) || isNaN(data.stock) || !data.unit) {
+    showMessage("Please enter a name, price, stock and select a unit.", false);
     return;
   }
   const res = await fetch("/products", {
@@ -141,7 +142,7 @@ async function addProduct() {
   if (res.ok) {
     showMessage(`Added ${data.name}`, true);
     ["new-name", "new-price", "new-stock"].forEach(id => document.getElementById(id).value = "");
-    document.getElementById("new-unit").value = "Kg";
+    document.getElementById("new-unit").value = "";
     loadProducts();
   } else {
     showMessage("Could not add the product.", false);
