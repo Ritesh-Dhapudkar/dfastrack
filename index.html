@@ -9,10 +9,23 @@
   h1 { text-align: center; }
   .card { background: white; padding: 15px; border-radius: 8px; margin-bottom: 15px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
   input { width: 100%; padding: 8px; margin: 5px 0 10px; box-sizing: border-box; }
-  .product { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }
-  .product input { width: 70px; margin: 0; }
   button { background: #2e7d32; color: white; border: none; padding: 12px; width: 100%; border-radius: 5px; font-size: 16px; cursor: pointer; }
   #message { margin-top: 10px; font-weight: bold; text-align: center; }
+
+  .picker { position: relative; }
+  .picker input { margin-bottom: 0; padding-right: 30px; }
+  .arrow { position: absolute; right: 10px; top: 14px; pointer-events: none; font-size: 12px; color: #666; }
+  #productList { display: none; position: absolute; left: 0; right: 0; top: 100%; max-height: 250px; overflow-y: auto;
+    background: white; border: 1px solid #ccc; border-radius: 0 0 5px 5px; z-index: 100; }
+  .item { padding: 10px; cursor: pointer; border-bottom: 1px solid #eee; }
+  .item:hover { background: #e8f5e9; }
+  .item.empty { color: #888; cursor: default; }
+  .add-row { display: flex; gap: 8px; margin-top: 10px; }
+  .add-row input { margin: 0; }
+  .add-row #qty { width: 90px; }
+  .add-row button { width: 120px; padding: 8px; font-size: 14px; }
+  .cart-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }
+  .cart-row button { width: auto; background: #c62828; padding: 4px 10px; font-size: 13px; }
 </style>
 </head>
 <body>
@@ -20,7 +33,20 @@
 
 <div class="card">
   <h3>Products</h3>
-  <div id="products">Loading...</div>
+  <div class="picker">
+    <input id="search" placeholder="Click or type to search product..." autocomplete="off">
+    <span class="arrow">&#9660;</span>
+    <div id="productList"></div>
+  </div>
+  <div class="add-row">
+    <input id="qty" type="number" min="1" value="1">
+    <button onclick="addToCart()">Add</button>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Your order</h3>
+  <div id="cart">No products added yet.</div>
 </div>
 
 <div class="card">
@@ -34,28 +60,93 @@
 
 <script>
 let products = [];
+let selected = null;
+let cart = {}; // product_id -> quantity
+
+const search = document.getElementById("search");
+const list = document.getElementById("productList");
 
 async function loadProducts() {
   const res = await fetch("/products");
   products = await res.json();
-  const box = document.getElementById("products");
+  cart = {};
+  selected = null;
+  search.value = "";
+  renderCart();
+}
+
+function renderList() {
+  const q = search.value.toLowerCase();
+  const matches = products.filter(p => p.name.toLowerCase().includes(q));
+  list.innerHTML = "";
+  if (matches.length === 0) {
+    list.innerHTML = '<div class="item empty">No product found</div>';
+  } else {
+    matches.forEach(p => {
+      const d = document.createElement("div");
+      d.className = "item";
+      d.textContent = `${p.name} (${p.price} per ${p.unit}) - stock ${p.stock}`;
+      d.onclick = () => {
+        selected = p;
+        search.value = p.name;
+        list.style.display = "none";
+      };
+      list.appendChild(d);
+    });
+  }
+  list.style.display = "block";
+}
+
+search.addEventListener("focus", renderList);
+search.addEventListener("input", () => { selected = null; renderList(); });
+document.addEventListener("click", e => {
+  if (!e.target.closest(".picker")) list.style.display = "none";
+});
+
+function addToCart() {
+  const message = document.getElementById("message");
+  const qty = parseInt(document.getElementById("qty").value) || 0;
+  if (!selected) {
+    message.style.color = "red";
+    message.textContent = "Please select a product from the list.";
+    return;
+  }
+  if (qty < 1) {
+    message.style.color = "red";
+    message.textContent = "Enter a quantity of at least 1.";
+    return;
+  }
+  cart[selected.id] = (cart[selected.id] || 0) + qty;
+  message.textContent = "";
+  selected = null;
+  search.value = "";
+  document.getElementById("qty").value = 1;
+  renderCart();
+}
+
+function removeFromCart(id) {
+  delete cart[id];
+  renderCart();
+}
+
+function renderCart() {
+  const box = document.getElementById("cart");
+  const ids = Object.keys(cart);
+  if (ids.length === 0) { box.textContent = "No products added yet."; return; }
   box.innerHTML = "";
-  products.forEach(p => {
+  ids.forEach(id => {
+    const p = products.find(x => x.id == id);
     const row = document.createElement("div");
-    row.className = "product";
-    row.innerHTML = `<span>${p.name} (${p.price} per ${p.unit}) - stock ${p.stock}</span>
-      <input type="number" min="0" value="0" id="qty-${p.id}">`;
+    row.className = "cart-row";
+    row.innerHTML = `<span>${p.name} &times; ${cart[id]} ${p.unit}</span>
+      <button onclick="removeFromCart(${id})">Remove</button>`;
     box.appendChild(row);
   });
 }
 
 async function placeOrder() {
   const message = document.getElementById("message");
-  const items = [];
-  products.forEach(p => {
-    const qty = parseInt(document.getElementById(`qty-${p.id}`).value) || 0;
-    if (qty > 0) items.push({ product_id: p.id, quantity: qty });
-  });
+  const items = Object.keys(cart).map(id => ({ product_id: parseInt(id), quantity: cart[id] }));
   if (items.length === 0) {
     message.style.color = "red";
     message.textContent = "Please choose at least one product.";
