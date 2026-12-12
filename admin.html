@@ -160,7 +160,7 @@ async function loadOrders() {
 
   orders.forEach(o => {
     const row = document.createElement("tr");
-    const itemsText = (o.items || []).map(i => `${i.product_name || "Product " + i.product_id} x ${i.quantity}`).join("<br>");
+    const itemsText = (o.items || []).map(i => `${i.name} x ${i.quantity}`).join("<br>");
     const options = STATUSES.map(s => `<option value="${s}" ${s === o.status ? "selected" : ""}>${s}</option>`).join("");
 
     row.innerHTML = `
